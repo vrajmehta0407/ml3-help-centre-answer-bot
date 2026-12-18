@@ -49,6 +49,9 @@ class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     conversation_id: str | None = None
     session_id: str | None = None
+    provider_mode: Literal["auto", "openai_compat", "grounded_local", "ollama"] | None = None
+    api_key: str | None = Field(default=None, max_length=300)
+    model_name: str | None = Field(default=None, max_length=120)
 
 
 class ChatResponse(BaseModel):
@@ -202,6 +205,7 @@ class AnalyticsOverviewOut(BaseModel):
     avg_latency_ms: float
     review_reason_breakdown: dict[str, int]
     recent_activity: list[dict[str, Any]]
+    charts: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class SettingsOut(BaseModel):

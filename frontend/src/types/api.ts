@@ -110,6 +110,12 @@ export interface EvaluationRun {
   results: EvaluationResult[];
 }
 
+export interface ChartDatum {
+  label: string;
+  value: number;
+  tone?: "indigo" | "teal" | "amber" | "coral" | "muted";
+}
+
 export interface AnalyticsOverview {
   indexed_articles: number;
   stale_or_superseded_articles: number;
@@ -132,6 +138,7 @@ export interface AnalyticsOverview {
     target: string;
     created_at: string;
   }>;
+  charts?: Record<string, ChartDatum[]>;
 }
 
 export interface PipelineSettings {

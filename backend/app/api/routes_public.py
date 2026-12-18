@@ -18,6 +18,9 @@ from app.models.entities import (
     Message,
     ReviewItem,
 )
+from app.providers.base import LLMProvider
+from app.providers.external import OllamaProvider, OpenAICompatProvider
+from app.providers.grounded_local import GroundedLocalProvider
 from app.schemas.contracts import (
     ArticleOut,
     ChallengeQuestionOut,
@@ -62,6 +65,20 @@ def health(db: Session = Depends(get_db)) -> HealthOut:
     )
 
 
+def _resolve_user_provider_override(payload: ChatRequest) -> LLMProvider | None:
+    custom_key = (payload.api_key or "").strip() or None
+    custom_model = (payload.model_name or "").strip() or None
+    if custom_key and payload.provider_mode in (None, "auto", "openai_compat"):
+        return OpenAICompatProvider(api_key=custom_key, model=custom_model)
+    if payload.provider_mode == "openai_compat":
+        return OpenAICompatProvider(api_key=custom_key, model=custom_model)
+    if payload.provider_mode == "grounded_local":
+        return GroundedLocalProvider()
+    if payload.provider_mode == "ollama":
+        return OllamaProvider(model=custom_model)
+    return None
+
+
 @router.post("/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)])
 def chat(
     payload: ChatRequest,
@@ -78,6 +95,7 @@ def chat(
         conversation_id=payload.conversation_id,
         session_id=payload.session_id,
         user_id=user_id,
+        provider_override=_resolve_user_provider_override(payload),
     )
 
 

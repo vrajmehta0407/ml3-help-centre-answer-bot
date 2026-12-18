@@ -84,3 +84,25 @@ def test_full_60_question_evaluation(db_session, tmp_path):
     assert m["decision_accuracy_pct"] == 100.0
     assert m["retrieval_recall_at_k_pct"] >= 95.0
     assert out_csv.exists()
+
+
+def test_analytics_charts_and_public_provider_mode(client, db_session):
+    settings = get_settings()
+    ingest_directory(db_session, settings.articles_dir)
+    admin_token = _login(client, settings.admin_email, settings.admin_password)
+
+    # Normal unauthenticated user can select grounded_local or openai_compat mode on /chat
+    chat_resp = client.post(
+        "/api/v1/chat",
+        json={"question": "How much is the 300 Mbps plan?", "provider_mode": "grounded_local"},
+    )
+    assert chat_resp.status_code == 200
+    assert chat_resp.json()["answerable"] is True
+
+    analytics_resp = client.get(
+        "/api/v1/admin/analytics",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert analytics_resp.status_code == 200
+    charts = analytics_resp.json()["charts"]
+    assert 8 <= len(charts) <= 20

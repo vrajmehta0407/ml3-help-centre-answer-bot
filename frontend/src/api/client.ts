@@ -69,7 +69,12 @@ export const api = {
     question: string,
     conversationId?: string | null,
     sessionId?: string | null,
-    token?: string | null
+    token?: string | null,
+    options?: {
+      providerMode?: "auto" | "openai_compat" | "grounded_local" | "ollama";
+      apiKey?: string | null;
+      modelName?: string | null;
+    }
   ) =>
     request<ChatResponse>(
       "/chat",
@@ -79,6 +84,9 @@ export const api = {
           question,
           conversation_id: conversationId || null,
           session_id: sessionId || null,
+          provider_mode: options?.providerMode || "auto",
+          api_key: options?.apiKey || null,
+          model_name: options?.modelName || null,
         }),
       },
       token

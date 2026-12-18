@@ -24,15 +24,16 @@ React + TypeScript + Vite UI
   │     ├── Home Hub (hero KB card, quick topic cards, category-filtered History, bottom dock)
   │     ├── Active Chat (user & AI-Assistant bubbles, waveform voice readout, numbered citations,
   │     │                source article modal, Helpful/Not helpful feedback, conflict & abstention
-  │     │                notices, "New Chat" reset, auto-scroll, toggleable Evidence Drawer)
+  │     │                notices, "New Chat" reset, auto-scroll, toggleable Evidence Drawer,
+  │     │                and customer-accessible OpenRouter / Local API Mode selector)
   │     └── 60 Questions Browser (search Q01–Q60, Answered/Abstained filters, instant answers,
   │                               clickable article chips, 1-click "Ask live →")
-  └── Staff / Admin Workspace (JWT-protected)
+  └── Staff / Admin Workspace (JWT-protected, quick-fill demo login)
         ├── Overview Dashboard (real KPIs, coverage bar, system health, audit activity)
         ├── Knowledge Base (search, filters, .md/.txt upload, sync, freshness & conflict inspection)
         ├── Review Queue (Unanswered, Low evidence, Conflicting, Outdated, User feedback)
         ├── Evaluations (60-question runner, expected vs predicted table, CSV/JSON export)
-        └── Analytics & Settings (latency, feedback counts, thresholds, Model Provider Adapter)
+        └── Analytics (14 real-data SVG charts) & Settings (thresholds, Model Provider Adapter)
               │
               ▼
 FastAPI Backend (/api/v1)
@@ -78,7 +79,8 @@ Copy `.env.example` to `.env` (gitignored via `.gitignore`—never commit real k
   ```
 - **Local Ollama mode (`ollama`):** Set `LLM_PROVIDER=ollama` and configure `OLLAMA_BASE_URL` / `OLLAMA_MODEL`.
 
-You can also switch between `OpenAI-Compatible Hosted API`, `Grounded Local Adapter`, and `Ollama Local LLM` live in the UI under **Staff Sign in → Settings → Model Provider Adapter**.
+- **Customer-Accessible API Mode:** Any normal user (no admin sign-in required) can click **Mode: OpenRouter API / API Mode** in the customer top bar to switch between **OpenRouter API (`openai_compat`)** and **Local Grounded (`grounded_local`)** or optionally supply their own OpenRouter key and model via `POST /api/v1/chat`.
+- **Admin Default & Settings:** Admins can also switch the server default between `OpenAI-Compatible Hosted API`, `Grounded Local Adapter`, and `Ollama Local LLM` under **Staff Sign in → Settings → Model Provider Adapter**.
 
 ### 2. Backend & 60-Question Challenge Evaluation
 
@@ -103,8 +105,8 @@ npm run dev -- --host 127.0.0.1 --port 5173
 
 Open `http://127.0.0.1:5173/`:
 - **Customer Assistant UI:** Starts on the **Welcome** screen → **Home** → **Chat** → **60 Questions** (switchable directly from the top pill tabs or bottom dock).
-- **New Chat:** Click **New Chat** in the top bar or the compose button in the Chat header to clear the thread anytime.
-- **Staff / Admin Console:** Click **Staff Sign in** (or **Admin** in the bottom dock) and sign in with the dev admin account from `.env.example` (`admin@hearthfibre.local` / `admin-demo-pass`).
+- **New Chat & API Mode:** Click **New Chat** in the top bar (or compose icon in Chat) to clear the thread anytime, and click **API Mode** to switch between OpenRouter API and Local Grounded mode.
+- **Staff / Admin Console:** Click **Staff Sign in** (or **Admin** in the bottom dock), click **Fill Admin Demo** (or sign in with `admin@hearthfibre.local` / `admin-demo-pass`), and explore **Analytics** for 14 real-data charts across knowledge-base freshness, evaluations, live chat latency/confidence, and review flags.
 
 ---
 
@@ -121,9 +123,9 @@ Running `python scripts/run_challenge_eval.py` over all 40 articles and 60 quest
 - **Retrieval Recall@k:** 100.0%
 
 Automated checks:
-- **Backend tests (`pytest .\backend\tests -v`):** `14 passed` (parser, deterministic chunking, freshness/supersession, retrieval, empty index, abstention, citation validation, prompt injection defense, provider failure fail-closed, RBAC authorization, chat/review workflow, 60-question eval; offline tests force `grounded_local`).
+- **Backend tests (`pytest .\backend\tests -v`):** `15 passed` (parser, deterministic chunking, freshness/supersession, retrieval, empty index, abstention, citation validation, prompt injection defense, provider failure fail-closed, RBAC authorization, chat/review workflow, 60-question eval, 14-chart analytics endpoint, and customer-selectable `provider_mode`; offline tests force `grounded_local`).
 - **Backend linter (`ruff check .\backend\app .\backend\tests .\scripts\run_challenge_eval.py`):** `All checks passed!`.
-- **Frontend tests & build (`cd .\frontend; npm run test; npm run build`):** Vitest `1 passed` (`CustomerChatPage.test.tsx`); `tsc -b` and Vite production build (`dist/`) succeeded cleanly.
+- **Frontend tests & build (`cd .\frontend; npm run test; npm run build`):** Vitest `2 passed` (`CustomerChatPage.test.tsx`, `App.test.tsx`); `tsc -b` and Vite production build (`dist/`) succeeded cleanly.
 - **Live OpenRouter + `/api/v1/questions` verification:** `GET /api/v1/health` returned `200 OK` (`openai_compat:openai/gpt-4o-mini`, `provider_reachable: true`); `GET /api/v1/questions` returned `200 OK` with `60` items (`Q01`–`Q60`).
 
 ---

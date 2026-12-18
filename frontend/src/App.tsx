@@ -15,10 +15,27 @@ const STORAGE_KEY = "hearth_fibre_session";
 
 function loadStoredSession(): UserSession | null {
   try {
+    if (typeof localStorage?.getItem !== "function") return null;
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw ? (JSON.parse(raw) as UserSession) : null;
   } catch {
     return null;
+  }
+}
+
+function saveStoredSession(session: UserSession | null): void {
+  try {
+    if (session === null) {
+      if (typeof localStorage?.removeItem === "function") {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+      return;
+    }
+    if (typeof localStorage?.setItem === "function") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage unavailability (e.g. private mode or test environment)
   }
 }
 
@@ -64,7 +81,7 @@ export function App() {
   }, [session]);
 
   const handleLoginSuccess = (newSession: UserSession) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newSession));
+    saveStoredSession(newSession);
     setSession(newSession);
     if (newSession.role === "admin") {
       setActiveTab("overview");
@@ -74,7 +91,7 @@ export function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    saveStoredSession(null);
     setSession(null);
     setActiveTab("chat");
   };

@@ -7,6 +7,7 @@ import {
   CreditCard,
   ExternalLink,
   Home,
+  KeyRound,
   ListChecks,
   MessageCircle,
   Mic,
@@ -134,6 +135,10 @@ export function CustomerChatPage({
   const [challengeQuestions, setChallengeQuestions] = useState<ChallengeQuestion[]>([]);
   const [qSearch, setQSearch] = useState("");
   const [qFilter, setQFilter] = useState<"all" | "answered" | "abstained">("all");
+  const [providerMode, setProviderMode] = useState<"auto" | "openai_compat" | "grounded_local">("auto");
+  const [customApiKey, setCustomApiKey] = useState("");
+  const [customModel, setCustomModel] = useState("openai/gpt-4o-mini");
+  const [showApiModal, setShowApiModal] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -211,7 +216,19 @@ export function CustomerChatPage({
     setLoading(true);
 
     try {
-      const res = await api.sendChat(q, conversationId, "web-chat", session?.accessToken);
+      const res = await api.sendChat(
+        q,
+        conversationId,
+        "web-chat",
+        session?.accessToken,
+        providerMode !== "auto" || customApiKey.trim()
+          ? {
+              providerMode,
+              apiKey: customApiKey.trim() || null,
+              modelName: customModel.trim() || null,
+            }
+          : undefined
+      );
       setConversationId(res.conversation_id);
       const botTurn: ChatTurn = {
         id: res.message_id,
@@ -366,6 +383,22 @@ export function CustomerChatPage({
           <button type="button" className="btn btn-secondary btn-sm" onClick={startNewChat}>
             <SquarePen size={14} aria-hidden="true" />
             <span>New Chat</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowApiModal(true)}
+            title="Switch between OpenRouter API mode and Local Grounded mode"
+          >
+            <KeyRound size={14} aria-hidden="true" />
+            <span>
+              {providerMode === "grounded_local"
+                ? "Mode: Local"
+                : providerMode === "openai_compat" || health?.llm_provider === "openai_compat"
+                  ? "Mode: OpenRouter API"
+                  : "API Mode"}
+            </span>
           </button>
 
           {session?.role === "admin" && onEnterAdmin ? (
@@ -1171,6 +1204,94 @@ export function CustomerChatPage({
             >
               {sourceModal.raw_content}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {showApiModal && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="api-mode-title"
+        >
+          <div className="modal-card" style={{ maxWidth: 460 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h2 id="api-mode-title" style={{ margin: 0, fontSize: 19 }}>
+                AI Provider &amp; OpenRouter Mode
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowApiModal(false)}
+                aria-label="Close API mode settings"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)" }}>
+              Any customer can choose between OpenRouter API mode (using the configured OpenRouter key or your own key) and offline Local Grounded mode.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div>
+                <label htmlFor="user-provider-mode" style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  Mode
+                </label>
+                <select
+                  id="user-provider-mode"
+                  className="select"
+                  value={providerMode}
+                  onChange={(e) =>
+                    setProviderMode(e.target.value as "auto" | "openai_compat" | "grounded_local")
+                  }
+                >
+                  <option value="auto">Server Default ({health?.llm_provider || "OpenRouter"})</option>
+                  <option value="openai_compat">OpenRouter API (openai_compat)</option>
+                  <option value="grounded_local">Local Grounded (Zero-Key Offline)</option>
+                </select>
+              </div>
+
+              {(providerMode === "openai_compat" || providerMode === "auto") && (
+                <>
+                  <div>
+                    <label htmlFor="user-openrouter-key" style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                      Custom OpenRouter API Key (Optional)
+                    </label>
+                    <input
+                      id="user-openrouter-key"
+                      type="password"
+                      className="input"
+                      placeholder="Leave blank to use server OpenRouter key"
+                      value={customApiKey}
+                      onChange={(e) => setCustomApiKey(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="user-openrouter-model" style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                      OpenRouter Model
+                    </label>
+                    <input
+                      id="user-openrouter-model"
+                      type="text"
+                      className="input"
+                      value={customModel}
+                      onChange={(e) => setCustomModel(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setShowApiModal(false)}
+                >
+                  Apply Mode
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

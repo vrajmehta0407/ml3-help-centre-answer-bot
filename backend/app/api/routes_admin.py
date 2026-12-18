@@ -3,12 +3,14 @@ from __future__ import annotations
 import csv
 import io
 import json
+from collections import Counter
 from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import require_admin_user
 from app.models.entities import (
+    AnswerCitation,
     AnswerRun,
     Article,
     ArticleVersion,
@@ -386,16 +388,23 @@ def export_evaluation(
 
 @router.get("/analytics", response_model=AnalyticsOverviewOut)
 def get_analytics(db: Session = Depends(get_db)) -> AnalyticsOverviewOut:
-    indexed_articles = (
-        db.scalar(select(func.count(Article.id)).where(Article.status != "inactive")) or 0
-    )
-    all_articles = db.scalars(select(Article).where(Article.status != "inactive")).all()
+    all_articles = db.scalars(select(Article)).all()
+    active_articles = [a for a in all_articles if a.status != "inactive"]
+    indexed_articles = len(active_articles)
     stale_count = 0
+    freshness_counts: Counter[str] = Counter()
+    status_counts: Counter[str] = Counter()
+    year_counts: Counter[str] = Counter()
     for art in all_articles:
+        status_counts[art.status] += 1
         if art.current_version_id:
             ver = db.get(ArticleVersion, art.current_version_id)
-            if ver and ver.freshness_status in {"stale", "superseded"}:
-                stale_count += 1
+            if ver:
+                freshness_counts[ver.freshness_status] += 1
+                year_label = ver.source_date[:4] if ver.source_date else "Unknown"
+                year_counts[year_label] += 1
+                if art.status != "inactive" and ver.freshness_status in {"stale", "superseded"}:
+                    stale_count += 1
 
     latest_eval = db.scalar(
         select(EvaluationRun).order_by(EvaluationRun.started_at.desc()).limit(1)
@@ -403,32 +412,87 @@ def get_analytics(db: Session = Depends(get_db)) -> AnalyticsOverviewOut:
     eval_total = 0
     eval_ans = 0
     eval_abs = 0
+    eval_flagged = 0
     coverage = 0.0
+    eval_false_ans = 0
+    eval_false_abs = 0
+    eval_cite_depth: Counter[str] = Counter()
+    eval_latency_buckets: Counter[str] = Counter()
+    cited_article_counts: Counter[str] = Counter()
+
     if latest_eval:
         m = json.loads(latest_eval.metrics_json or "{}")
         eval_total = int(m.get("total_questions", 0))
         eval_ans = int(m.get("answered_count", 0))
         eval_abs = int(m.get("abstained_count", 0))
+        eval_flagged = int(m.get("flagged_count", 0))
         coverage = float(m.get("coverage_pct", 0.0))
+        eval_false_ans = int(m.get("false_answers", 0))
+        eval_false_abs = int(m.get("false_abstentions", 0))
+
+        eval_rows = db.scalars(
+            select(EvaluationResult).where(EvaluationResult.evaluation_run_id == latest_eval.id)
+        ).all()
+        for er in eval_rows:
+            cites = json.loads(er.citations_json or "[]")
+            if not er.answerable or len(cites) == 0:
+                eval_cite_depth["0 citations"] += 1
+            elif len(cites) == 1:
+                eval_cite_depth["1 citation"] += 1
+            else:
+                eval_cite_depth["2+ citations"] += 1
+            for aid in cites:
+                cited_article_counts[aid] += 1
+            sc = json.loads(er.scores_json or "{}")
+            lat = int(sc.get("retrieval_ms", 0)) + int(sc.get("generation_ms", 0))
+            if lat < 5:
+                eval_latency_buckets["< 5 ms"] += 1
+            elif lat < 15:
+                eval_latency_buckets["5–15 ms"] += 1
+            elif lat < 50:
+                eval_latency_buckets["15–50 ms"] += 1
+            else:
+                eval_latency_buckets["50+ ms"] += 1
 
     open_reviews = (
         db.scalar(select(func.count(ReviewItem.id)).where(ReviewItem.status == "open")) or 0
     )
-    runs = db.scalars(select(AnswerRun)).all()
+    runs = db.scalars(select(AnswerRun).order_by(AnswerRun.created_at)).all()
     chat_total = len(runs)
     chat_ans = sum(1 for r in runs if r.answerable)
     chat_abs = chat_total - chat_ans
+    chat_flagged = sum(1 for r in runs if r.review_required)
     avg_lat = round(sum(r.latency_ms for r in runs) / chat_total, 2) if chat_total else 0.0
+
+    conf_buckets: Counter[str] = Counter()
+    model_counts: Counter[str] = Counter()
+    for r in runs:
+        pct = r.confidence * 100.0
+        if pct <= 25:
+            conf_buckets["0–25%"] += 1
+        elif pct <= 50:
+            conf_buckets["26–50%"] += 1
+        elif pct <= 75:
+            conf_buckets["51–75%"] += 1
+        else:
+            conf_buckets["76–100%"] += 1
+        model_counts[r.model_id] += 1
+
+    chat_citations = db.scalars(select(AnswerCitation.article_id)).all()
+    for aid in chat_citations:
+        cited_article_counts[aid] += 1
 
     helpful = db.scalar(select(func.count(Feedback.id)).where(Feedback.rating == "helpful")) or 0
     not_helpful = (
         db.scalar(select(func.count(Feedback.id)).where(Feedback.rating == "not_helpful")) or 0
     )
 
-    reason_rows = db.scalars(select(ReviewItem.reason)).all()
+    all_reviews = db.scalars(select(ReviewItem)).all()
     breakdown: dict[str, int] = {}
-    for r in reason_rows:
-        breakdown[r] = breakdown.get(r, 0) + 1
+    review_status_counts: Counter[str] = Counter()
+    for rev in all_reviews:
+        breakdown[rev.reason] = breakdown.get(rev.reason, 0) + 1
+        review_status_counts[rev.status] += 1
 
     audits = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(12)).all()
     recent_activity: list[dict[str, Any]] = [
@@ -441,6 +505,77 @@ def get_analytics(db: Session = Depends(get_db)) -> AnalyticsOverviewOut:
         }
         for a in audits
     ]
+
+    charts: dict[str, list[dict[str, Any]]] = {
+        "article_freshness": [
+            {"label": "Current", "value": freshness_counts.get("current", 0), "tone": "teal"},
+            {"label": "Superseded", "value": freshness_counts.get("superseded", 0), "tone": "coral"},
+            {"label": "Stale", "value": freshness_counts.get("stale", 0), "tone": "amber"},
+            {"label": "Unknown", "value": freshness_counts.get("unknown", 0), "tone": "muted"},
+        ],
+        "article_status": [
+            {"label": "Indexed", "value": status_counts.get("indexed", 0), "tone": "teal"},
+            {"label": "Needs Review", "value": status_counts.get("needs_review", 0), "tone": "amber"},
+            {"label": "Inactive", "value": status_counts.get("inactive", 0), "tone": "muted"},
+        ],
+        "article_years": [
+            {"label": yr, "value": cnt, "tone": "indigo"}
+            for yr, cnt in sorted(year_counts.items())
+        ],
+        "eval_outcomes": [
+            {"label": "Answered", "value": eval_ans, "tone": "teal"},
+            {"label": "Abstained", "value": eval_abs, "tone": "amber"},
+            {"label": "Flagged", "value": eval_flagged, "tone": "coral"},
+        ],
+        "eval_accuracy_matrix": [
+            {"label": "Correct Answer", "value": max(0, eval_ans - eval_false_ans), "tone": "teal"},
+            {"label": "Correct Abstain", "value": max(0, eval_abs - eval_false_abs), "tone": "indigo"},
+            {"label": "False Answer", "value": eval_false_ans, "tone": "coral"},
+            {"label": "False Abstain", "value": eval_false_abs, "tone": "amber"},
+        ],
+        "eval_citation_depth": [
+            {"label": "0 citations", "value": eval_cite_depth.get("0 citations", 0), "tone": "amber"},
+            {"label": "1 citation", "value": eval_cite_depth.get("1 citation", 0), "tone": "indigo"},
+            {"label": "2+ citations", "value": eval_cite_depth.get("2+ citations", 0), "tone": "teal"},
+        ],
+        "eval_latency_buckets": [
+            {"label": k, "value": eval_latency_buckets.get(k, 0), "tone": "indigo"}
+            for k in ("< 5 ms", "5–15 ms", "15–50 ms", "50+ ms")
+        ],
+        "top_cited_articles": [
+            {"label": aid, "value": cnt, "tone": "indigo"}
+            for aid, cnt in cited_article_counts.most_common(8)
+        ],
+        "chat_outcomes": [
+            {"label": "Answered", "value": chat_ans, "tone": "teal"},
+            {"label": "Abstained", "value": chat_abs, "tone": "amber"},
+            {"label": "Flagged", "value": chat_flagged, "tone": "coral"},
+        ],
+        "chat_confidence_buckets": [
+            {"label": k, "value": conf_buckets.get(k, 0), "tone": "indigo"}
+            for k in ("0–25%", "26–50%", "51–75%", "76–100%")
+        ],
+        "chat_latency_trend": [
+            {"label": f"#{idx + 1}", "value": r.latency_ms, "tone": "indigo"}
+            for idx, r in enumerate(runs[-14:])
+        ],
+        "chat_models": [
+            {"label": mid, "value": cnt, "tone": "teal"}
+            for mid, cnt in model_counts.most_common(5)
+        ],
+        "review_reasons": [
+            {"label": k.replace("_", " "), "value": v, "tone": "coral"}
+            for k, v in breakdown.items()
+        ],
+        "review_statuses": [
+            {"label": k.replace("_", " "), "value": v, "tone": "amber" if k == "open" else "teal"}
+            for k, v in review_status_counts.items()
+        ],
+        "feedback_distribution": [
+            {"label": "Helpful", "value": helpful, "tone": "teal"},
+            {"label": "Not Helpful", "value": not_helpful, "tone": "coral"},
+        ],
+    }
 
     return AnalyticsOverviewOut(
         indexed_articles=indexed_articles,
@@ -458,6 +593,7 @@ def get_analytics(db: Session = Depends(get_db)) -> AnalyticsOverviewOut:
         avg_latency_ms=avg_lat,
         review_reason_breakdown=breakdown,
         recent_activity=recent_activity,
+        charts=charts,
     )
 
 

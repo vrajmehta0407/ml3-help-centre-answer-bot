@@ -10,21 +10,21 @@ interface LoginModalProps {
 
 export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
   const [email, setEmail] = useState("admin@hearthfibre.local");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState("admin-demo-pass");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) {
+    if (!email.trim() || !password.trim()) {
       setError("Please enter both email and password.");
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const session = await api.login(email.trim(), password);
+      const session = await api.login(email.trim(), password.trim());
       onSuccess(session);
       onClose();
     } catch (err) {
@@ -113,10 +113,39 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
               border: "1px solid var(--border-warm)",
               fontSize: 12,
               color: "var(--text-muted)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
             }}
           >
-            Local dev accounts: <code>admin@hearthfibre.local</code> / <code>admin-demo-pass</code> or{" "}
-            <code>customer@hearthfibre.local</code> / <code>customer-demo-pass</code>
+            <div>
+              Local dev accounts: <code>admin@hearthfibre.local</code> / <code>admin-demo-pass</code> or{" "}
+              <code>customer@hearthfibre.local</code> / <code>customer-demo-pass</code>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setEmail("admin@hearthfibre.local");
+                  setPassword("admin-demo-pass");
+                  setError(null);
+                }}
+              >
+                Fill Admin Demo
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setEmail("customer@hearthfibre.local");
+                  setPassword("customer-demo-pass");
+                  setError(null);
+                }}
+              >
+                Fill Customer Demo
+              </button>
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
