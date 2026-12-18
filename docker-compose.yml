@@ -1,0 +1,31 @@
+services:
+  backend:
+    image: python:3.12-slim
+    working_dir: /app/backend
+    command: >
+      sh -c "pip install --no-cache-dir -r requirements.txt &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: sqlite:////app/data/help_centre.db
+      ARTICLES_DIR: /app/articles
+      QUESTIONS_CSV: /app/questions.csv
+      ANSWERS_CSV: /app/answers.csv
+    volumes:
+      - ./:/app
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app/frontend
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+    volumes:
+      - ./:/app
+    depends_on:
+      - backend

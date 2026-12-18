@@ -1,0 +1,16 @@
+# Environment & secrets
+.env
+*.db
+*.sqlite
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
